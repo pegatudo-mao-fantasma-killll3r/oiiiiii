@@ -1,0 +1,1 @@
+nim c --cpu:amd64 --os:windows --cc:gcc --app:lib -d:release resilience.nim
